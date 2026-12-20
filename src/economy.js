@@ -40,12 +40,41 @@ function trade(userId, action, symbol, shares) {
   return store.tradeStock(userId, action.toLowerCase(), normalizedSymbol, integer(shares, 'Shares'), price, Date.now());
 }
 
-function bounty(guildId, creatorId, targetId, amount) {
-  return store.createBounty(guildId, creatorId, targetId, integer(amount, 'Amount'), Date.now());
+function bounty(guildId, creatorId, targetId, amount, reason = '') {
+  return store.createBounty(guildId, creatorId, targetId, integer(amount, 'Amount'), Date.now(), reason);
 }
 
 function claim(guildId, userId) {
   return store.claimBounty(guildId, userId, Date.now());
 }
 
-module.exports = { STOCKS, integer, daily, pay, flip, market, trade, bounty, claim };
+function timed(userId, kind, targetId = null) {
+  const rewards = {
+    weekly: [7 * 24 * 60 * 60 * 1000, 500, 500],
+    work: [60 * 60 * 1000, 50, 180],
+    beg: [30 * 60 * 1000, 5, 65],
+    crime: [2 * 60 * 60 * 1000, 100, 400],
+    rob: [4 * 60 * 60 * 1000, 50, 250],
+  };
+  const values = rewards[kind];
+  if (!values) throw new Error('Unknown activity.');
+  return store.timedReward(userId, kind, Date.now(), ...values, null, targetId);
+}
+
+function bank(userId, action, amount) {
+  const parsed = amount === 'all'
+    ? store.balance(userId)
+    : integer(amount, 'Amount');
+  if (parsed <= 0) throw new Error('There is no wallet balance to deposit.');
+  return store.bankTransfer(userId, action, parsed);
+}
+
+function portfolio(userId) {
+  const marketData = market(userId);
+  const value = marketData.holdings.reduce((total, holding) => total + holding.shares * STOCKS[holding.symbol], 0);
+  return { ...marketData, value };
+}
+
+module.exports = {
+  STOCKS, integer, daily, pay, flip, market, trade, bounty, claim, timed, bank, portfolio,
+};

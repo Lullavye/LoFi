@@ -1,6 +1,6 @@
 # Ømni Discord Bot
 
-Ømni is a modular Discord bot with public prefix commands, a SQLite-backed economy and pet system, games, tickets, and moderation utilities. It has no email verification or sign-in flow. The only owner-restricted command is `!hardreset`.
+Ømni is a modular Discord bot with public prefix commands, a SQLite-backed economy, a 41-item persistent shop, companions, games, tickets, and moderation utilities. It has no email verification or sign-in flow. Owner-only commands are hidden from regular users in `!help`.
 
 ## Requirements
 
@@ -25,17 +25,20 @@ Commands use `!` by default; set `PREFIX` to change it. All non-bot users can us
 | --- | --- |
 | `!help [command]` | Browse commands or see command details |
 | `!balance` / `!wallet` | Check your balance |
-| `!daily` | Claim 100 credits every 24 hours |
-| `!pay @user amount` | Transfer credits |
+| `!daily`, `!weekly`, `!work`, `!beg`, `!crime`, `!rob` | Earn credits using cooldown-based activities |
+| `!deposit` / `!withdraw`, `!pay @user amount`, `!leaderboard` | Bank, transfer, and compare balances |
 | `!market` | View stock prices and your holdings |
-| `!market buy SYMBOL shares` / `!market sell SYMBOL shares` | Trade OMNI, LOFI, or BEAT |
-| `!pet` / `!pet adopt name` / `!pet care` / `!pet play` | Adopt and care for a companion |
-| `!bounty @user amount` / `!claim` | Place and claim a bounty |
-| `!coinflip amount [heads|tails]` | Wager on a coin flip |
-| `!ticket` / `!close` | Open or close a private support ticket |
+| `!stockbuy SYMBOL shares` / `!stocksell SYMBOL shares`, `!portfolio` | Trade OMNI, LOFI, or BEAT |
+| `!shop [category|page]`, `!buy`, `!sell`, `!inventory`, `!use`, `!iteminfo`, `!gift` | Browse, trade, use, and gift shop items |
+| `!shopadd`, `!shopremove` | Manage server custom items and role rewards (Manage Server) |
+| `!pet`, `!adopt species name`, `!feed`, `!play`, `!rest`, `!petstats`, `!petshop` | Adopt and care for a companion |
+| `!bounty @user amount [reason]`, `!bounties`, `!claimbounty id`, `!cancelbounty id` | Fund, view, claim, or cancel bounties |
+| `!coinflip`, `!slots`, `!dice`, `!8ball`, `!rps`, `!trivia`, `!guess` | Play quick games and trivia |
+| `!ticket`, `!ticketsetup`, `!adduser`, `!close` | Configure and manage private support tickets |
 | `!count` | See the counting instructions; count by posting numbers in a guild channel |
-| `!kick @user [reason]`, `!ban @user [reason]`, `!clear 1-100` | Moderation (requires the matching Discord permission) |
-| `!hardreset @user` | Owner-only; requires confirmation before erasing that user's stored data |
+| `!kick`, `!ban`, `!timeout`, `!unmute`, `!warn`, `!warnings`, `!clearwarns`, `!purge` | Moderation (requires the matching Discord permission) |
+| `!ping`, `!stats`, `!serverinfo`, `!userinfo`, `!avatar`, `!profile`, `!rank` | Utility and account information |
+| `!hardreset`, `!givecash`, `!giveitem`, `!eval`, `!reload` | Owner-only and omitted from public help |
 
 Use the bot's prefix command in a server. Economy, companion, and market data are global per Discord account; bounties and tickets are guild-scoped.
 
@@ -43,4 +46,5 @@ Use the bot's prefix command in a server. Economy, companion, and market data ar
 
 - Enable the **Message Content Intent** for the bot in the Developer Portal and grant it the permissions required by commands you want to use.
 - SQLite uses WAL mode. Keep the database on persistent storage in hosted deployments.
+- The shop catalog is seeded into `shop_items`; item ownership is stored in `user_inventory`. Purchases, sales, gifts, and consumable effects use SQLite transactions.
 - `npm test` runs the focused database and event-deduplication tests.

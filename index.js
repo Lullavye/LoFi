@@ -16,7 +16,7 @@ const client = new Client({
   partials: [Partials.Channel],
 });
 
-const loadedModules = ['config', 'dedupe', 'database', 'command-registry', 'economy', 'companions', 'games', 'tickets', 'moderation'];
+const loadedModules = ['config', 'dedupe', 'database', 'command-registry', 'economy', 'shop', 'companions', 'games', 'tickets', 'moderation'];
 
 client.once('ready', () => {
   console.log(`[Ømni] Ready as ${client.user.tag} | pid=${process.pid} | modules=${loadedModules.join(',')}`);

@@ -15,13 +15,15 @@ function getPet(ownerId, now = Date.now()) {
   };
 }
 
-function adopt(ownerId, name) {
+function adopt(ownerId, name, species = 'fox') {
   const cleanName = String(name || '').trim().slice(0, 24);
   if (!cleanName) throw new Error('Give your companion a name.');
+  const cleanSpecies = String(species || 'fox').trim().toLowerCase().slice(0, 20);
+  if (!/^[a-z-]+$/.test(cleanSpecies)) throw new Error('Species must be a simple name such as fox, cat, or dragon.');
   if (petSelect.get(ownerId)) throw new Error('You already have a companion. Use `!pet` to check in.');
   db.prepare(`
-    INSERT INTO pets (owner_id, name, last_cared_at) VALUES (?, ?, ?)
-  `).run(ownerId, cleanName, Date.now());
+    INSERT INTO pets (owner_id, name, species, last_cared_at) VALUES (?, ?, ?, ?)
+  `).run(ownerId, cleanName, cleanSpecies, Date.now());
   return getPet(ownerId);
 }
 
