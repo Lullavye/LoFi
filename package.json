@@ -1,0 +1,20 @@
+{
+  "name": "omni-discord-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ømni modular Discord bot with SQLite systems",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "check": "node --check index.js && node --check src/config.js && node --check src/db.js && node --check src/dedupe.js && node --check src/economy.js && node --check src/companions.js && node --check src/games.js && node --check src/tickets.js && node --check src/moderation.js && node --check src/commands.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "discord.js": "^14.28.1",
+    "dotenv": "^16.6.1"
+  }
+}
