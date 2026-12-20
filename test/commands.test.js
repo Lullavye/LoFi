@@ -21,8 +21,8 @@ test('owner-only commands are hidden from public help and visible to the configu
     const assert = require('node:assert/strict');
     const commands = require(${JSON.stringify(commandsPath)});
     const ownerId = ${JSON.stringify(ownerId)};
-    assert.equal(commands.commands.length, 253);
-    assert.equal(commands.registry.size, 383);
+    assert.equal(commands.commands.length, 254);
+    assert.equal(commands.registry.size, 385);
     const registeredNames = new Set();
     for (const command of commands.commands) {
       for (const name of [command.name, ...command.aliases]) {

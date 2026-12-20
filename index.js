@@ -5,7 +5,11 @@ const config = require('./src/config');
 const dedupe = require('./src/dedupe');
 const commands = require('./src/commands');
 const games = require('./src/games');
-const { db } = require('./src/db');
+const store = require('./src/db');
+const { db } = store;
+const companions = require('./src/companions');
+const shop = require('./src/shop');
+const { createApiServer } = require('./src/api/server');
 
 const client = new Client({
   intents: [
@@ -16,7 +20,15 @@ const client = new Client({
   partials: [Partials.Channel],
 });
 
-const loadedModules = ['config', 'dedupe', 'database', 'command-registry', 'economy', 'shop', 'companions', 'games', 'tickets', 'moderation'];
+const apiServer = createApiServer({ client, commands, store, companions, shop });
+const port = Number(process.env.PORT || 3000);
+if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('PORT must be an integer from 0 to 65535.');
+apiServer.listen(port, '0.0.0.0', () => {
+  const address = apiServer.address();
+  console.log(`[Ømni API] Listening on port ${typeof address === 'object' && address ? address.port : port}`);
+});
+
+const loadedModules = ['config', 'dedupe', 'database', 'command-registry', 'economy', 'procedural-shop', 'api', 'ai', 'shop', 'companions', 'games', 'tickets', 'moderation'];
 
 client.once('ready', () => {
   console.log(`[Ømni] Ready as ${client.user.tag} | pid=${process.pid} | modules=${loadedModules.join(',')}`);
@@ -27,7 +39,7 @@ client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
   try {
     await commands.dispatchMessage(message);
-    if (!message.content.startsWith(config.prefix)) games.count(message);
+    if (![config.prefix, ',', ';', '-', "'"].some((prefix) => message.content.startsWith(prefix))) games.count(message);
   } catch (error) {
     console.error('[Ømni] Message handler failed:', error);
     if (message.guild && !message.author.bot) {
@@ -51,9 +63,11 @@ process.once('SIGTERM', shutdown);
 function shutdown() {
   console.log(`[Ømni] Shutting down | pid=${process.pid}`);
   dedupe.close();
-  db.close();
   client.destroy();
-  process.exit(0);
+  apiServer.close(() => {
+    db.close();
+    process.exit(0);
+  });
 }
 
 client.login(config.token).catch((error) => {

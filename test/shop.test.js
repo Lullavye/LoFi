@@ -66,6 +66,22 @@ test('inventory removal consumes only owned quantities without changing the wall
   });
 });
 
+test('procedural purchases materialize only owned items and preserve nonnegative balances', () => {
+  runShop((shop, store, db) => {
+    const item = shop.proceduralShop.getItem('itm_042_07_12_3');
+    db.prepare('INSERT INTO accounts (user_id, balance) VALUES (?, ?)').run('buyer', item.price - 1);
+    assert.throws(() => shop.buy('buyer', item.id), /enough credits/);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM shop_items WHERE id = ?').get(item.id).count, 0);
+    assert.equal(store.balance('buyer'), item.price - 1);
+    db.prepare('UPDATE accounts SET balance = ? WHERE user_id = ?').run(item.price, 'buyer');
+    assert.equal(shop.buy('buyer', item.id).balance, 0);
+    assert.equal(db.prepare('SELECT quantity FROM user_inventory WHERE user_id = ? AND item_id = ?').get('buyer', item.id).quantity, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM shop_items WHERE id = ?').get(item.id).count, 1);
+    assert.throws(() => shop.buy('buyer', 'itm_042_07_12_4'), /enough credits/);
+    assert.equal(store.balance('buyer'), 0);
+  });
+});
+
 test('double cash ticket doubles one successful eligible payout', () => {
   runShop((shop, store, db) => {
     db.prepare('INSERT INTO accounts (user_id, balance) VALUES (?, ?)').run('buyer', 5000);

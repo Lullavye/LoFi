@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { db } = require('./db');
 const companions = require('./companions');
+const proceduralShop = require('./modules/proceduralShop');
 
 const CATALOG = [
   ['fishing-rod', 'Fishing Rod', 'Tools & Gear', '🎣', 'Common', 180, 'A sturdy rod for a relaxing fishing trip.', 'tool', 0],
@@ -126,12 +127,14 @@ seedCatalog();
 function resolveItem(query, guildId = null) {
   const clean = String(query || '').trim();
   if (!clean) return null;
-  return db.prepare(`
+  const found = db.prepare(`
     SELECT * FROM shop_items
     WHERE lower(id) = lower(?) OR lower(name) = lower(?)
     ORDER BY CASE WHEN guild_id = ? THEN 0 WHEN guild_id IS NULL THEN 1 ELSE 2 END
     LIMIT 1
-  `).get(clean, clean, guildId || '__none__') || null;
+  `).get(clean, clean, guildId || '__none__');
+  if (found) return found;
+  return proceduralShop.getItem(clean) || proceduralShop.findByName(clean);
 }
 
 function listItems({ guildId = null, category = null, page = 1, pageSize = 10 } = {}) {
@@ -151,6 +154,10 @@ function listItems({ guildId = null, category = null, page = 1, pageSize = 10 } 
   return { items, page: validPage, pageSize, total: count, pages: Math.max(1, Math.ceil(count / pageSize)) };
 }
 
+function browseProcedural(options = {}) {
+  return proceduralShop.search(options);
+}
+
 function inventory(userId, guildId = null) {
   return db.prepare(`
     SELECT i.item_id, i.quantity, s.name, s.category, s.emoji, s.rarity, s.price, s.description, s.effect, s.usable, s.role_id
@@ -167,6 +174,7 @@ function buy(userId, item, quantity = 1, guildId = null) {
   if (selected.role_id && amount !== 1) throw new Error('Role rewards can only be purchased one at a time.');
   if (!Number.isSafeInteger(selected.price * amount)) throw new Error('That purchase is too large.');
   return db.transaction(() => {
+    proceduralShop.materialize(db, selected);
     db.prepare('INSERT OR IGNORE INTO accounts (user_id) VALUES (?)').run(userId);
     const cost = selected.price * amount;
     const result = db.prepare('UPDATE accounts SET balance = balance - ? WHERE user_id = ? AND balance >= ?').run(cost, userId, cost);
@@ -424,8 +432,10 @@ function consumeEffect(userId, effect) {
 
 module.exports = {
   CATALOG,
+  proceduralShop,
   resolveItem,
   listItems,
+  browseProcedural,
   inventory,
   buy,
   sell,

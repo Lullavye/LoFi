@@ -13,6 +13,7 @@ const tickets = require('./tickets');
 const moderation = require('./moderation');
 const shop = require('./shop');
 const config = require('./config');
+const mint = require('./modules/ai');
 
 const pendingResets = new Map();
 const pendingPetWizards = new Map();
@@ -263,6 +264,40 @@ const commands = [
     },
   },
   {
+    name: 'mint', aliases: [], category: 'utility', description: 'Chat with Mint, Ømni’s cozy AI companion.', usage: '<message|clear>',
+    async run({ message, args }) {
+      if (args[0]?.toLowerCase() === 'clear') {
+        mint.clearMemory(message.author.id);
+        return message.reply('Mint’s chat memory is cleared. Fresh lo-fi page, fresh start. 🌙');
+      }
+      let prompt = args.join(' ').replace(/<@!?\d+>/g, '').trim();
+      if (!prompt && message.reference) {
+        const referenced = await message.fetchReference().catch(() => null);
+        if (referenced?.author?.id === message.client.user.id && referenced.content) {
+          prompt = `Continue our conversation, responding to this message: "${referenced.content.slice(0, 1000)}"`;
+        }
+      }
+      if (!prompt) {
+        return message.reply(`Tell Mint what’s on your mind: \`${config.prefix}mint <message>\`. Reply to Mint with \`${config.prefix}mint\` to continue a thread.`);
+      }
+      const result = await mint.respond({ userId: message.author.id, prompt });
+      await message.reply(result.chunks[0]);
+      for (const chunk of result.chunks.slice(1)) await message.channel.send(chunk);
+    },
+  },
+  {
+    name: 'site', aliases: ['website'], category: 'utility', description: 'Open the Ømni website and live marketplace.',
+    async run({ message }) {
+      const url = process.env.WEBSITE_URL || 'https://sylkin.cfd/lofi';
+      return message.reply({
+        content: `Explore Ømni online: ${url}`,
+        components: [new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setLabel('Open Ømni Website').setStyle(ButtonStyle.Link).setURL(url),
+        )],
+      });
+    },
+  },
+  {
     name: 'remove', aliases: [], category: 'shop', description: 'Discard an item from your inventory.', usage: '<item|id> [qty]',
     async run({ message, args }) {
       const quantity = /^\d+$/.test(args.at(-1) || '') ? args.pop() : 1;
@@ -386,15 +421,32 @@ const commands = [
     },
   },
   {
-    name: 'shop', aliases: [], category: 'shop', description: 'Browse the persistent catalog by category or page.', usage: '[category|page]',
+    name: 'shop', aliases: [], category: 'shop', description: 'Browse over one million deterministic items by page, search, category, or rarity.', usage: '[page] [--q text] [--category name] [--rarity tier]',
     async run({ message, args, prefix }) {
-      const hasPage = /^\d+$/.test(args.at(-1) || '');
-      const requestedPage = hasPage ? Number(args.at(-1)) : 1;
-      const category = (hasPage ? args.slice(0, -1) : args).join(' ') || null;
-      const result = shop.listItems({ guildId: message.guildId, category, page: requestedPage, pageSize: 8 });
-      if (!result.items.length) throw new Error(category ? 'No items were found in that category.' : 'The shop has no items on that page.');
-      const lines = result.items.map((item) => `${item.emoji} **${item.name}** · \`${item.id}\`\n${item.rarity} · **${item.price.toLocaleString()}** credits — ${item.description}`);
-      return message.reply({ embeds: [embed(`🛍️ Ømni Shop · ${category || 'All Items'}`, `${lines.join('\n\n')}\n\nPage **${result.page}/${result.pages}** · ${result.total} items\nBuy with \`${prefix}buy <id|name> [qty]\`.`)] });
+      let page = 1;
+      let query = '';
+      let category = '';
+      let rarity = '';
+      for (let index = 0; index < args.length; index += 1) {
+        const [flag, inlineValue] = args[index].split(/=(.*)/s, 2);
+        if (flag === '--q' || flag === '--category' || flag === '--rarity') {
+          const value = inlineValue ?? args[++index] ?? '';
+          if (flag === '--q') query = value;
+          if (flag === '--category') category = value;
+          if (flag === '--rarity') rarity = value;
+        } else if (index === 0 && /^\d+$/.test(args[index])) page = Number(args[index]);
+        else query = [query, args[index]].filter(Boolean).join(' ');
+      }
+      const result = shop.browseProcedural({ page, limit: 8, q: query, category, rarity });
+      if (!result.items.length) throw new Error('No procedural items matched those filters.');
+      const lines = result.items.map((item) => `${item.emoji} **${item.name}** · \`${item.id}\`\n${item.rarity} · **${item.price.toLocaleString()}** credits · resale **${item.resaleValue.toLocaleString()}** — ${item.description}`);
+      const url = process.env.WEBSITE_URL || 'https://sylkin.cfd/lofi';
+      return message.reply({
+        embeds: [embed(`🛍️ Ømni Procedural Shop · ${category || rarity || query || 'All Items'}`, `${lines.join('\n\n')}\n\nPage **${result.page}/${result.pages}** · **${result.total.toLocaleString()}** matches · **${result.catalogTotal.toLocaleString()}** generated items\nBuy with \`${prefix}buy <itemId|name> [qty]\` · Search with \`${prefix}shop --q mint --rarity Rare\`.`)],
+        components: [new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setLabel('Browse Ømni Online').setStyle(ButtonStyle.Link).setURL(url),
+        )],
+      });
     },
   },
   {
@@ -442,7 +494,7 @@ const commands = [
       const groups = new Map();
       for (const item of items) {
         if (!groups.has(item.category)) groups.set(item.category, []);
-        groups.get(item.category).push(`${item.emoji} **${item.name}** × ${item.quantity}`);
+        groups.get(item.category).push(`${item.emoji} **${item.name}** × ${item.quantity} · \`${item.item_id}\``);
       }
       return message.reply({ embeds: [embed('Your Inventory', [...groups.entries()].map(([category, lines]) => `**${category}**\n${lines.join('\n')}`).join('\n\n').slice(0, 4000))] });
     },
