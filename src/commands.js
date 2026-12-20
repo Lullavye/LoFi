@@ -1,6 +1,9 @@
 'use strict';
 
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, ModalBuilder,
+  PermissionFlagsBits, TextInputBuilder, TextInputStyle,
+} = require('discord.js');
 const crypto = require('node:crypto');
 const vm = require('node:vm');
 const store = require('./db');
@@ -12,6 +15,7 @@ const shop = require('./shop');
 const config = require('./config');
 
 const pendingResets = new Map();
+const pendingPetWizards = new Map();
 const commandCooldowns = new Map();
 const gameRounds = new Map();
 const CATEGORY_NAMES = {
@@ -24,7 +28,12 @@ const CATEGORY_NAMES = {
   tickets: '🎫 Tickets',
   moderation: '🛡️ Moderation',
   utility: '✨ Utility & Info',
-  owner: '🔒 Owner',
+  casino: '🎰 Casino',
+  social: '💞 Social',
+  farm: '🌱 Farm',
+  profile: '🪪 Profile',
+  staff: '🛡️ Staff',
+  owner: '🔒 Owner Atlas',
 };
 
 function embed(title, description, color = 0x7c5cff) {
@@ -77,6 +86,152 @@ function petCareButtons(ownerId) {
   );
 }
 
+function speciesWizardRows(nonce) {
+  const species = Object.keys(companions.SPECIES);
+  return [0, 1].map((rowIndex) => new ActionRowBuilder().addComponents(
+    ...species.slice(rowIndex * 5, rowIndex * 5 + 5).map((name) => new ButtonBuilder()
+      .setCustomId(`petwizard:species:${nonce}:${name}`)
+      .setLabel(name[0].toUpperCase() + name.slice(1))
+      .setEmoji(companions.SPECIES[name])
+      .setStyle(ButtonStyle.Secondary)),
+  ));
+}
+
+function petDetailsModal(nonce) {
+  return new ModalBuilder()
+    .setCustomId(`petwizard:details:${nonce}`)
+    .setTitle('Companion Details')
+    .addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('name').setLabel('Companion name').setStyle(TextInputStyle.Short).setMaxLength(24).setRequired(true)),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('age').setLabel('Age (0–99)').setStyle(TextInputStyle.Short).setMaxLength(2).setRequired(true)),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('personality').setLabel('Personality trait').setPlaceholder(companions.PERSONALITIES.join(', ')).setStyle(TextInputStyle.Short).setMaxLength(24).setRequired(true)),
+    );
+}
+
+function petAvatarModal(nonce) {
+  return new ModalBuilder()
+    .setCustomId(`petwizard:avatar-url:${nonce}`)
+    .setTitle('Companion Avatar')
+    .addComponents(new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('avatar').setLabel('HTTPS image URL (leave blank to skip)')
+        .setStyle(TextInputStyle.Short).setMaxLength(500).setRequired(false),
+    ));
+}
+
+function formatBondTime(value) {
+  const timestamp = Number(value);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Not bonded yet';
+  const seconds = Math.floor(timestamp > 1_000_000_000_000 ? timestamp / 1000 : timestamp);
+  if (seconds < 946_684_800) return 'Not bonded yet';
+  return `<t:${seconds}:R>`;
+}
+
+function wizardPetCard(pet, ownerId) {
+  const card = new EmbedBuilder()
+    .setColor(0x9b7bff)
+    .setAuthor({ name: 'Ømni · Companion Card' })
+    .setTitle(`${pet.speciesEmoji} ${pet.name}`)
+    .setDescription(`Owner: <@${ownerId}>\n**${pet.species}** · Age ${pet.pet_age} · **${pet.personality}**\n${pet.quirk}`)
+    .addFields(
+      { name: '🍖 Hunger', value: progressBar(pet.hunger), inline: true },
+      { name: '💗 Happiness', value: progressBar(pet.happiness), inline: true },
+      { name: '🎁 Bond Bonus', value: progressBar(pet.bond_bonus || 0), inline: true },
+      { name: 'Latest noise', value: pet.latest_noise || 'A happy little chirp', inline: true },
+      { name: 'Bond', value: formatBondTime(pet.bond_at), inline: true },
+    )
+    .setFooter({ text: `Ømni · ${pet.rarity} companion` })
+    .setTimestamp();
+  if (pet.avatar_url) card.setThumbnail(pet.avatar_url);
+  return card;
+}
+
+async function completePetWizard(interaction, nonce, avatarUrl = null) {
+  const wizard = pendingPetWizards.get(nonce);
+  if (!wizard || wizard.expiresAt <= Date.now()) throw new Error('This adoption session expired. Run `!owo` to start again.');
+  if (interaction.user.id !== wizard.ownerId) {
+    await interaction.reply({ content: 'Only the person who started this adoption can complete it.', ephemeral: true });
+    return;
+  }
+  const pet = store.db.transaction(() => {
+    companions.adopt(wizard.ownerId, wizard.name, wizard.species);
+    store.db.prepare(`
+      UPDATE pets SET pet_age = ?, personality = ?, avatar_url = ?, quirk = ?,
+        bond_bonus = 0, bond_at = NULL, latest_noise = ?
+      WHERE owner_id = ?
+    `).run(wizard.age, wizard.personality, avatarUrl, companions.SPECIES_QUIRKS[wizard.species], companions.SPECIES_NOISES[wizard.species], wizard.ownerId);
+    return companions.getPet(wizard.ownerId);
+  })();
+  const card = wizardPetCard(pet, wizard.ownerId);
+  if (interaction.channel?.send) await interaction.channel.send({ embeds: [card] });
+  pendingPetWizards.delete(nonce);
+  await interaction.reply({
+    content: 'Your companion card is ready!',
+    embeds: interaction.channel?.send ? [] : [card],
+    ephemeral: true,
+  });
+}
+
+async function dispatchPetWizardInteraction(interaction) {
+  const [, step, nonce, species] = interaction.customId.split(':');
+  const wizard = pendingPetWizards.get(nonce);
+  if (!wizard || wizard.expiresAt <= Date.now()) {
+    pendingPetWizards.delete(nonce);
+    if (interaction.isRepliable()) await interaction.reply({ content: 'This adoption session expired. Run `!owo` to start again.', ephemeral: true });
+    return;
+  }
+  if (interaction.user.id !== wizard.ownerId) {
+    await interaction.reply({ content: 'Only the person who started this adoption can use these controls.', ephemeral: true });
+    return;
+  }
+  if (interaction.isButton()) {
+    if (step === 'species' && Object.hasOwn(companions.SPECIES, species)) {
+      wizard.species = species;
+      await interaction.showModal(petDetailsModal(nonce));
+      return;
+    }
+    if (step === 'avatar') {
+      await interaction.showModal(petAvatarModal(nonce));
+      return;
+    }
+    if (step === 'skip') {
+      await completePetWizard(interaction, nonce);
+      return;
+    }
+  }
+  if (interaction.isModalSubmit() && step === 'details') {
+    const name = interaction.fields.getTextInputValue('name').trim();
+    const ageText = interaction.fields.getTextInputValue('age').trim();
+    const personality = interaction.fields.getTextInputValue('personality').trim();
+    const age = Number(ageText);
+    if (!/^(?:0|[1-9]\d?)$/.test(ageText) || age > 99) throw new Error('Age must be a whole number between 0 and 99.');
+    const selectedPersonality = companions.PERSONALITIES.find((trait) => trait.toLowerCase() === personality.toLowerCase());
+    if (!selectedPersonality) throw new Error(`Choose a personality from: ${companions.PERSONALITIES.join(', ')}.`);
+    wizard.name = name;
+    wizard.age = age;
+    wizard.personality = selectedPersonality;
+    await interaction.reply({
+      content: `**Step 3 of 3 · Avatar**\n${wizard.name} the ${wizard.species} — ${companions.SPECIES_QUIRKS[wizard.species]}`,
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`petwizard:avatar:${nonce}`).setLabel('Add avatar URL').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`petwizard:skip:${nonce}`).setLabel('Skip').setStyle(ButtonStyle.Secondary),
+      )],
+      ephemeral: true,
+    });
+    return;
+  }
+  if (interaction.isModalSubmit() && step === 'avatar-url') {
+    const text = interaction.fields.getTextInputValue('avatar').trim();
+    let avatarUrl = null;
+    if (text) {
+      let parsed;
+      try { parsed = new URL(text); } catch { throw new Error('Enter a valid HTTPS avatar image URL, or leave it blank.'); }
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('Avatar URLs must use HTTPS and cannot include credentials.');
+      avatarUrl = parsed.toString();
+    }
+    await completePetWizard(interaction, nonce, avatarUrl);
+  }
+}
+
 const commands = [
   {
     name: 'help', aliases: ['commands'], description: 'Show the command guide.', usage: '[command]',
@@ -92,7 +247,7 @@ const commands = [
           return message.reply({ embeds: [embed(CATEGORY_NAMES[category], lines.join('\n'))] });
         }
         const command = registry.get(args[0].toLowerCase());
-        if (command?.ownerOnly && !isOwner) return message.reply({ embeds: [embed('Command Guide', 'That command is not available.')] });
+        if ((command?.ownerOnly || command?.hidden) && !isOwner) return message.reply({ embeds: [embed('Command Guide', 'That command is not available.')] });
         if (!command) throw new Error('I could not find that command.');
         return message.reply({ embeds: [embed(`${prefix}${command.name}`, `${command.description}\n\n**Usage:** \`${prefix}${command.name} ${command.usage || ''}\``)] });
       }
@@ -105,6 +260,14 @@ const commands = [
         })
         .filter(Boolean);
       return message.reply({ embeds: [embed('Ømni Command Guide', `Welcome! Commands start with \`${prefix}\`. Choose a category to explore.\n\n${sections.join('\n\n')}`)] });
+    },
+  },
+  {
+    name: 'remove', aliases: [], category: 'shop', description: 'Discard an item from your inventory.', usage: '<item|id> [qty]',
+    async run({ message, args }) {
+      const quantity = /^\d+$/.test(args.at(-1) || '') ? args.pop() : 1;
+      const removed = shop.removeInventory(message.author.id, args.join(' '), quantity, message.guildId);
+      return message.reply({ embeds: [embed('Item Removed', `Discarded **${removed.quantity} × ${removed.item.name}** from your inventory.`)] });
     },
   },
   {
@@ -151,7 +314,7 @@ const commands = [
     },
   },
   {
-    name: 'pet', aliases: ['companion', 'pets', 'petprofile', 'petstats', 'mypet'], description: 'View your companion profile, or view another member’s companion.', usage: '[@user]',
+    name: 'pet', aliases: ['companion', 'pets', 'petprofile', 'petstats', 'mypet', 'petinfo', 'petstatus', 'petlist'], description: 'View your companion profile, or view another member’s companion.', usage: '[@user]',
     async run({ message }) {
       const owner = message.mentions.users.first() || message.author;
       const pet = companions.getPet(owner.id);
@@ -264,7 +427,7 @@ const commands = [
     },
   },
   {
-    name: 'sell', aliases: [], category: 'shop', description: 'Sell owned items back for 65% of shop price.', usage: '<item|id> [qty]',
+    name: 'sell', aliases: [], category: 'shop', description: 'Sell owned items back for 60% of shop price.', usage: '<item|id> [qty]',
     async run({ message, args }) {
       const quantity = /^\d+$/.test(args.at(-1) || '') ? args.pop() : 1;
       const sale = shop.sell(message.author.id, args.join(' '), quantity, message.guildId);
@@ -505,6 +668,25 @@ const commands = [
     async run({ message }) {
       const result = shop.listItems({ guildId: message.guildId, category: 'Pet Supplies & Companions', pageSize: 20 });
       return message.reply({ embeds: [embed('Companion Shop', result.items.map((item) => `${item.emoji} **${item.name}** · ${item.price} credits — \`${item.id}\``).join('\n'))] });
+    },
+  },
+  {
+    name: 'owo', aliases: ['owostatus', 'owomute', 'owounmute', 'owocollect', 'owotalk', 'playpet', 'cfeed', 'cplay'],
+    category: 'social', description: 'Start Ømni’s three-step companion setup wizard.', cooldownMs: 3000,
+    async run({ message }) {
+      if (store.db.prepare('SELECT 1 FROM pets WHERE owner_id = ?').get(message.author.id)) {
+        throw new Error('You already have a companion. View their card with `!pet`.');
+      }
+      const nonce = crypto.randomBytes(8).toString('hex');
+      pendingPetWizards.set(nonce, { ownerId: message.author.id, expiresAt: Date.now() + 10 * 60_000 });
+      setTimeout(() => pendingPetWizards.delete(nonce), 10 * 60_000).unref?.();
+      const choices = Object.entries(companions.SPECIES_QUIRKS)
+        .map(([species, quirk]) => `${companions.SPECIES[species]} **${species}** — ${quirk}`)
+        .join('\n');
+      return message.reply({
+        embeds: [embed('Companion Setup · Step 1 of 3', `Choose a species to begin. Each companion has a little quirk:\n\n${choices}\n\nThen add a name, age, personality, and optional avatar.`)],
+        components: speciesWizardRows(nonce),
+      });
     },
   },
   {
@@ -818,6 +1000,125 @@ const commands = [
   },
 ];
 
+const atlasEntries = [
+  ['8ball', ['8b'], 'utility'], ['airdrop', [], 'utility'], ['app', [], 'utility'], ['avatar', ['pfp'], 'utility'],
+  ['charge', ['charging'], 'utility'], ['club', [], 'utility'], ['define', [], 'utility'],
+  ['event', ['worldevent', 'worldevents'], 'utility'], ['help', ['commands'], 'utility'],
+  ['highroller', [], 'utility'], ['lounge', [], 'utility'], ['mint', [], 'utility'], ['nick', ['n'], 'utility'],
+  ['note', [], 'utility'], ['phone', ['lofi'], 'utility'], ['ping', [], 'utility'],
+  ['rs', [',rs'], 'utility', { multiPrefixes: [','] }], ['s', [',s'], 'utility', { multiPrefixes: [','] }],
+  ['se', [], 'utility'], ['snap', ['selfie'], 'utility'], ['title', [], 'utility'],
+  ['tr', [',tr', 'translate'], 'utility', { multiPrefixes: [','] }], ['userinfo', ['whois'], 'utility'],
+
+  ['achievements', ['badges', 'trophies'], 'casino'], ['attack', ['cast', 'hit'], 'casino'],
+  ['bj', ['blackjack', 'cards', '21'], 'casino'], ['boss', ['worldboss'], 'casino'],
+  ['bounty', [], 'casino'], ['cbounty', [], 'casino'], ['coinflip', ['flip', 'toss', 'coin', 'flipcoin', 'heads'], 'casino'],
+  ['crime', [], 'casino'], ['equipbadge', [], 'casino'], ['gohunting', [], 'casino'],
+  ['hunt', ['claimbounty'], 'casino'], ['invest', [], 'casino'], ['market', ['trade'], 'casino'],
+  ['raid', [], 'casino'], ['rbounty', [], 'casino', { ownerOnly: true }],
+  ['rob', [], 'casino'], ['slots', [], 'casino'],
+  ['stocks', ['stock', 'holdings', 'positions', 'portfolio'], 'casino'],
+  ['unequipbadge', [], 'casino'], ['watdoumeme', ['wdym'], 'casino'], ['weather', ['forecast'], 'casino'],
+  ['zoo', ['owodex'], 'casino'],
+
+  ['afk', [], 'social'], ['cuddle', ['hug', 'cuddles'], 'social'], ['divorce', [], 'social'],
+  ['editowo', [], 'social'], ['fkiss', ['makeout', 'frenchkiss'], 'social'], ['flex', [], 'social'],
+  ['friend', [], 'social', { multiPrefixes: [',', ';', '-'] }], ['friends', [], 'social'],
+  ['kiss', ['smooch', 'kissu'], 'social'], ['lbite', ['hickey', 'lovebite'], 'social'],
+  ['love', ['lovemeter'], 'social'], ['marry', [], 'social'], ['nibble', ['nibbles'], 'social'],
+  ['owo', ['owostatus', 'owomute', 'owounmute', 'owocollect', 'owotalk', 'playpet', 'cfeed', 'cplay'], 'social'],
+  ['pat', ['pattt'], 'social'], ['pin', [], 'social'], ['rep', [], 'social'], ['rings', ['ring', 'setring', 'ringset'], 'social'],
+  ['ship', [], 'social'], ['straddle', ['straddl'], 'social'], ['syndicate', ['clan'], 'social'],
+  ['tease', ['teasee'], 'social'], ['ticket', ['support'], 'social'], ['titles', ['aura', 'auras'], 'social'],
+  ['unfriend', [], 'social'], ['vault', [], 'social'],
+
+  ['bal', ['balance', 'cowoncy', 'money', 'wallet', 'cash'], 'shop'],
+  ['buy', [], 'shop'], ['buytitle', [], 'shop'], ['daily', [], 'shop'], ['dep', ['deposit'], 'shop'],
+  ['feedpet', ['feed', 'feedpets'], 'shop'], ['give', ['pay'], 'shop'], ['inv', ['inventory', 'items'], 'shop'],
+  ['pet', ['pets', 'mypet', 'petinfo', 'petstatus', 'petlist'], 'pets'], ['remove', [], 'shop'],
+  ['sell', [], 'shop'], ['sharerole', ['sharetitle'], 'shop'], ['shop', ['goods', 'store'], 'shop'],
+  ['streak', [], 'shop'], ['subscribe', ['premium'], 'shop'], ['top', ['lb'], 'shop'], ['use', [], 'shop'],
+  ['with', ['withdraw'], 'shop'],
+
+  ['cashout', [], 'economy'], ['chop', [], 'economy'], ['coingift', ['tip'], 'economy'],
+  ['crash', ['crashgame'], 'economy'], ['crewheist', [], 'economy'], ['dice', ['dicee'], 'casino'],
+  ['duel', [], 'economy'], ['enchant', [], 'economy'], ['fish', [], 'economy'], ['heist', [], 'economy'],
+  ['highlow', ['hl', 'hilo', 'higherlower'], 'economy'], ['leaderboard', ['tycoon', 'rich'], 'economy'],
+  ['loan', [], 'economy'], ['lottery', ['lotto'], 'economy'], ['mine', [], 'economy'], ['mines', [], 'economy'],
+  ['repay', [], 'economy'], ['roulette', ['spin', 'wheel'], 'economy'],
+
+  ['craft', ['cook'], 'farm'], ['farm', ['crops', 'fields'], 'farm'],
+  ['harvest', ['reap', 'harvestall'], 'farm'], ['plant', ['grow'], 'farm'], ['water', [], 'farm'],
+  ['petrace', [], 'pets'],
+
+  ['profile', [], 'profile'], ['setbio', ['bio'], 'profile'], ['setcolor', ['colour'], 'profile'],
+  ['setdislikes', ['dislikes'], 'profile'], ['setlikes', ['likes'], 'profile'],
+  ['setpronouns', ['pronoun'], 'profile'], ['trivia', [], 'games'],
+
+  ['ban', [], 'staff'], ['setprefix', ['serprefix'], 'staff'],
+  ['setupconfess', ['confessbox', 'confessions'], 'staff'], ['unban', [], 'staff'], ['channelclean', [], 'staff'],
+  ['kick', [], 'staff'], ['slowmode', [], 'staff'], ['clear', ['purge'], 'staff'], ['mute', ['timeout'], 'staff'],
+  ['warn', [], 'staff'], ['countstats', [], 'staff'], ['savecount', [], 'staff'],
+  ['setcounting', ['setcount', 'countchannel', 'counting'], 'staff'],
+  ['jail', ['unjail', 'paybail', 'bail', 'jailed', 'jailtime'], 'staff', { multiPrefixes: ['!', ',', ';', '-', "'"] }],
+
+  ['disable', [], 'owner', { ownerOnly: true }], ['enable', [], 'owner', { ownerOnly: true }],
+  ['fmarry', [], 'owner', { ownerOnly: true }], ['lockdown', [], 'owner', { ownerOnly: true }],
+  ['payall', [], 'owner', { ownerOnly: true }], ['say', [], 'owner', { ownerOnly: true }],
+  ['setbal', ['setbalance'], 'owner', { ownerOnly: true }], ['setupwdym', [], 'owner', { ownerOnly: true }],
+  ['test', [], 'owner', { ownerOnly: true }], ['testw', [], 'owner', { ownerOnly: true }],
+  ['unlock', [], 'owner', { ownerOnly: true }], ['hardreset', ['factoryresetusers'], 'owner', { ownerOnly: true }],
+  ['ownercoin', [], 'owner', { ownerOnly: true }], ['forceitem', [], 'owner', { ownerOnly: true }],
+  ['wipeuser', [], 'owner', { ownerOnly: true }], ['setstat', [], 'owner', { ownerOnly: true }],
+  ['serverlock', [], 'owner', { ownerOnly: true }], ['globalbroadcast', [], 'owner', { ownerOnly: true }],
+  ['spawnraid', [], 'owner', { ownerOnly: true }], ['grantpet', [], 'owner', { ownerOnly: true }],
+  ['setlevel', [], 'owner', { ownerOnly: true }], ['spawnboss', [], 'owner', { ownerOnly: true }],
+  ['devping', [], 'owner', { ownerOnly: true }], ['diag', [], 'owner', { ownerOnly: true }],
+  ['recode', [], 'owner', { ownerOnly: true }],
+];
+
+const hiddenAtlasNames = [
+  'addsave', 'banktier', 'bdsm', 'bite', 'bitepile', 'blindfold', 'chastity', 'choke', 'claim', 'claw',
+  'collar', 'collarme', 'commandtest', 'cuff', 'decode', 'domrespond', 'flog', 'furryrate',
+  'gag', 'giverole', 'grind', 'groom', 'grope', 'hobble', 'hypno', 'interest', 'kinklist',
+  'knot', 'leash', 'lewd', 'mark', 'markterritory', 'muzzle', 'nuzzle', 'offshore',
+  'petboss', 'petplay', 'petraid', 'pounce', 'purr', 'ride', 'sex', 'sexrespond',
+  'sitonface', 'spank', 'spread', 'strip', 'subrespond', 'tailcage', 'tailwag', 'takerole',
+  'tickle', 'tie', 'upgradebank', 'whip', 'yiff',
+];
+for (const name of hiddenAtlasNames) atlasEntries.push([name, [], 'owner', { ownerOnly: true, hidden: true }]);
+
+function atlasUnavailable({ message }) {
+  return message.reply({ embeds: [embed('Feature Not Configured', 'This Ømni feature is registered, but its service is not configured in this deployment.')] });
+}
+
+for (const [name, aliases, category, options = {}] of atlasEntries) {
+  const command = commands.find((entry) => entry.name === name)
+    || commands.find((entry) => [name, ...aliases].some((candidate) => entry.aliases.includes(candidate)));
+  const target = command || {
+    name,
+    aliases: [],
+    description: options.hidden ? 'Hidden Ømni command.' : 'Ømni command atlas entry.',
+    usage: '',
+    category,
+    cooldownMs: 2000,
+    async run(context) { return atlasUnavailable(context); },
+  };
+  if (!command) commands.push(target);
+  target.category ||= category;
+  for (const alias of [name, ...aliases]) {
+    if (alias === target.name) continue;
+    const registered = commands.find((entry) => entry.name === alias || entry.aliases.includes(alias));
+    if (!registered || registered === target) {
+      if (!target.aliases.includes(alias)) target.aliases.push(alias);
+    }
+  }
+  if (options.ownerOnly) target.ownerOnly = true;
+  if (options.hidden) target.hidden = true;
+  target.cooldownMs ||= options.cooldownMs || 2000;
+  if (options.multiPrefixes) target.multiPrefixes = [...new Set([...(target.multiPrefixes || []), ...options.multiPrefixes])];
+}
+
 const registry = new Map();
 const defaultCategories = {
   balance: 'economy', daily: 'economy', pay: 'economy', market: 'stocks', pet: 'pets',
@@ -837,11 +1138,11 @@ for (const command of commands) {
 
 function getVisibleCommands(userId) {
   const isOwner = userId === config.ownerId;
-  return commands.filter((command) => !command.ownerOnly || isOwner);
+  return commands.filter((command) => (!command.ownerOnly && !command.hidden) || isOwner);
 }
 
 function isCommandAvailable(command, userId) {
-  return Boolean(command && (!command.ownerOnly || userId === config.ownerId));
+  return Boolean(command && ((!command.ownerOnly && !command.hidden) || userId === config.ownerId));
 }
 
 function rewardReply(message, result, title) {
@@ -871,12 +1172,16 @@ function parseDuration(value) {
 
 async function dispatchMessage(message) {
   if (!message.guild || message.author.bot) return;
-  const prefix = config.prefix;
-  if (!message.content.startsWith(prefix)) return;
+  let prefix = config.prefix;
+  if (!message.content.startsWith(prefix)) {
+    prefix = [',', ';', '-', "'"].find((candidate) => message.content.startsWith(candidate));
+    if (!prefix) return;
+  }
   const [name, ...args] = message.content.slice(prefix.length).trim().split(/\s+/);
   if (!name) return;
   const command = registry.get(name.toLowerCase());
   if (!command) return;
+  if (prefix !== config.prefix && !command.multiPrefixes?.includes(prefix)) return;
   if (!isCommandAvailable(command, message.author.id)) return;
   if (command.cooldownMs) {
     const key = `${message.author.id}:${command.name}`;
@@ -927,6 +1232,9 @@ async function dispatchPetCareInteraction(interaction) {
 }
 
 async function dispatchInteraction(interaction) {
+  if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith('petwizard:')) {
+    return dispatchPetWizardInteraction(interaction);
+  }
   if (!interaction.isButton()) return;
   if (interaction.customId.startsWith('petcare:')) return dispatchPetCareInteraction(interaction);
   if (!interaction.customId.startsWith('hardreset:')) return;

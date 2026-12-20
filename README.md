@@ -1,6 +1,6 @@
 # Ømni Discord Bot
 
-Ømni is a modular Discord bot with public prefix commands, a SQLite-backed economy, a 41-item persistent shop, companions, games, tickets, and moderation utilities. It has no email verification or sign-in flow. Owner-only commands are hidden from regular users in `!help`.
+Ømni is a modular Discord bot with a 253-command prefix atlas, a SQLite-backed economy, a deterministic 275-item shop, companions, games, tickets, and moderation utilities. It has no email verification or sign-in gate. Owner-only and hidden commands are omitted from regular users’ `!help`.
 
 ## Requirements
 
@@ -29,9 +29,9 @@ Commands use `!` by default; set `PREFIX` to change it. All non-bot users can us
 | `!deposit` / `!withdraw`, `!pay @user amount`, `!leaderboard` | Bank, transfer, and compare balances |
 | `!market` | View stock prices and your holdings |
 | `!stockbuy SYMBOL shares` / `!stocksell SYMBOL shares`, `!portfolio` | Trade OMNI, LOFI, or BEAT |
-| `!shop [category|page]`, `!buy`, `!sell`, `!inventory`, `!use`, `!iteminfo`, `!gift` | Browse, trade, use, and gift shop items |
+| `!shop [category|page]`, `!buy`, `!sell`, `!inv`, `!remove`, `!use`, `!iteminfo`, `!gift` | Browse, trade, use, discard, and gift items in the 275-item catalog; sales return 60% |
 | `!shopadd`, `!shopremove` | Manage server custom items and role rewards (Manage Server) |
-| `!pet [@user]` (`!petprofile`, `!petstats`, `!mypet`), `!adopt species name` | View a companion profile or adopt a fox, cat, dog, wolf, dragon, owl, slime, axolotl, bunny, or phoenix |
+| `!pet [@user]` (`!petprofile`, `!petstats`, `!mypet`), `!adopt species name`, `!owo` | View a companion profile, adopt directly, or use the 3-step species/details/avatar wizard |
 | `!feed`, `!play`, `!rest`, `!petbio text`, `!petrename name` | Care for and customize your companion; profile buttons also provide care actions |
 | `!petequip item`, `!petunequip`, `!petlb`, `!petshop` | Equip an owned accessory, browse pet supplies, or view the global companion leaderboard |
 | `!bounty @user amount [reason]`, `!bounties`, `!claimbounty id`, `!cancelbounty id` | Fund, view, claim, or cancel bounties |
@@ -39,10 +39,10 @@ Commands use `!` by default; set `PREFIX` to change it. All non-bot users can us
 | `!ticket`, `!ticketsetup`, `!adduser`, `!close` | Configure and manage private support tickets |
 | `!count` | See the counting instructions; count by posting numbers in a guild channel |
 | `!kick`, `!ban`, `!timeout`, `!unmute`, `!warn`, `!warnings`, `!clearwarns`, `!purge` | Moderation (requires the matching Discord permission) |
-| `!ping`, `!stats`, `!serverinfo`, `!userinfo`, `!avatar`, `!profile`, `!rank` | Utility and account information |
-| `!hardreset`, `!givecash`, `!giveitem`, `!eval`, `!reload` | Owner-only and omitted from public help |
+| `!ping`, `!stats`, `!serverinfo`, `!userinfo`, `!avatar`, `!profile`, `!rank`, `!help` | Utility, profile, and command atlas |
+| `!help owner` | Owner Atlas; owner-only and hidden commands are never shown to regular users |
 
-Use the bot's prefix command in a server. Economy, companion, and market data are global per Discord account; bounties and tickets are guild-scoped.
+The atlas includes supported Ømni commands and safe placeholders for features whose external service is not configured; placeholders report that state instead of failing silently. `!friend` accepts `!`, `,`, `;`, or `-`; `!jail` also accepts `'`. Use the bot in a server. Economy, companion, and market data are global per Discord account; bounties and tickets are guild-scoped.
 
 ## Notes
 

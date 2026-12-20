@@ -22,10 +22,11 @@ function runShop(callback) {
   assert.equal(result.status, 0, result.stderr || result.stdout);
 }
 
-test('catalog has 40+ unique items and purchases/sales remain atomic', () => {
+test('catalog has 275 unique items and purchases/sales remain atomic at 60% value', () => {
   runShop((shop, store, db) => {
-    const catalog = shop.listItems({ page: 1, pageSize: 100 });
-    assert.ok(catalog.total >= 40);
+    const catalog = shop.listItems({ page: 1, pageSize: 300 });
+    assert.equal(shop.CATALOG.length, 275);
+    assert.equal(catalog.total, 275);
     assert.equal(new Set(catalog.items.map((item) => item.id)).size, catalog.total);
     db.prepare('INSERT INTO accounts (user_id, balance) VALUES (?, ?)').run('buyer', 1000);
     const bought = shop.buy('buyer', 'mystery-box', 2);
@@ -34,10 +35,10 @@ test('catalog has 40+ unique items and purchases/sales remain atomic', () => {
     assert.throws(() => shop.buy('buyer', 'loot-crate', 1), /enough credits/);
     assert.equal(db.prepare('SELECT balance FROM accounts WHERE user_id = ?').get('buyer').balance, 300);
     const sold = shop.sell('buyer', 'mystery-box', 1);
-    assert.equal(sold.payout, 227);
+    assert.equal(sold.payout, 210);
     assert.equal(shop.inventory('buyer')[0].quantity, 1);
     assert.throws(() => shop.sell('buyer', 'mystery-box', 2), /do not have/);
-    assert.equal(db.prepare('SELECT balance FROM accounts WHERE user_id = ?').get('buyer').balance, 527);
+    assert.equal(db.prepare('SELECT balance FROM accounts WHERE user_id = ?').get('buyer').balance, 510);
   });
 });
 
@@ -50,6 +51,18 @@ test('using consumables atomically consumes inventory and applies rewards', () =
     assert.match(result.message, /350 credits/);
     assert.deepEqual(shop.inventory('buyer'), []);
     assert.throws(() => shop.use('buyer', 'bank-note'), /cannot be used|do not have/);
+  });
+});
+
+test('inventory removal consumes only owned quantities without changing the wallet', () => {
+  runShop((shop, store, db) => {
+    db.prepare('INSERT INTO accounts (user_id, balance) VALUES (?, ?)').run('buyer', 1000);
+    shop.buy('buyer', 'pet-food', 3);
+    const balance = store.balance('buyer');
+    assert.equal(shop.removeInventory('buyer', 'pet-food', 2).quantity, 2);
+    assert.equal(shop.inventory('buyer')[0].quantity, 1);
+    assert.equal(store.balance('buyer'), balance);
+    assert.throws(() => shop.removeInventory('buyer', 'pet-food', 2), /do not have/);
   });
 });
 

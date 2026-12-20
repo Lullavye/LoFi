@@ -11,6 +11,7 @@ test('deduplicates event IDs within the TTL and expires them automatically', () 
     assert.equal(dedupe.isDuplicate('message', 'same-id'), false);
     assert.equal(dedupe.isDuplicate('message', 'same-id'), true);
     assert.equal(dedupe.isDuplicate('interaction', 'same-id'), false);
+    assert.equal(dedupe.isDuplicate('interaction', 'same-id'), true);
     now = 151;
     dedupe.cleanup();
     assert.equal(dedupe.isDuplicate('message', 'same-id'), false);

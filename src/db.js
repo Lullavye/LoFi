@@ -139,6 +139,12 @@ for (const [name, definition] of [
   ['adopted_at', 'INTEGER NOT NULL DEFAULT 0'],
   ['last_decay_at', 'INTEGER NOT NULL DEFAULT 0'],
   ['rename_used', 'INTEGER NOT NULL DEFAULT 0'],
+  ['pet_age', 'INTEGER'],
+  ['avatar_url', 'TEXT'],
+  ['quirk', 'TEXT'],
+  ['bond_bonus', 'INTEGER NOT NULL DEFAULT 0'],
+  ['bond_at', 'INTEGER'],
+  ['latest_noise', 'TEXT'],
 ]) {
   if (!petColumns.has(name)) db.exec(`ALTER TABLE pets ADD COLUMN ${name} ${definition}`);
 }

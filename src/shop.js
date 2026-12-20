@@ -48,6 +48,39 @@ const CATALOG = [
   ['lucky-coin', 'Lucky Coin', 'Consumables & Fun', '🪙', 'Uncommon', 400, 'Flip it for a chance at a credit prize.', 'lucky_coin', 1],
 ];
 
+const generatedCatalogGroups = [
+  { key: 'gear', category: 'Tools & Gear', emoji: '🧰', nouns: ['Toolkit', 'Compass', 'Lantern'], effect: 'tool', price: 250 },
+  { key: 'pet', category: 'Pet Supplies & Companions', emoji: '🐾', nouns: ['Cozy Toy', 'Travel Bowl', 'Feather Bed'], effect: 'pet_food', price: 160 },
+  { key: 'collectible', category: 'Collectibles & Luxury', emoji: '💎', nouns: ['Crystal Figurine', 'Vintage Token', 'Star Statue'], effect: 'collectible', price: 500 },
+  { key: 'crate', category: 'Crates & Chests', emoji: '📦', nouns: ['Supply Crate', 'Treasure Chest', 'Mystery Cache'], effect: 'mystery', price: 700 },
+  { key: 'ring', category: 'Rings & Accessories', emoji: '💍', nouns: ['Silver Ring', 'Signet Ring', 'Bond Band'], effect: 'collectible', price: 900 },
+  { key: 'badge', category: 'Badges & Titles', emoji: '🏅', nouns: ['Trail Badge', 'Champion Crest', 'Social Pin'], effect: 'collectible', price: 600 },
+  { key: 'consumable', category: 'Consumables & Fun', emoji: '🧪', nouns: ['Lucky Tonic', 'Energy Snack', 'Festival Confetti'], effect: 'fortune', price: 120 },
+];
+const catalogQualities = ['Copper', 'Silver', 'Golden', 'Crystal', 'Moonlit', 'Starlit', 'Velvet', 'Ancient', 'Royal', 'Cosmic', 'Whispering'];
+for (const group of generatedCatalogGroups) {
+  for (let qualityIndex = 0; qualityIndex < catalogQualities.length; qualityIndex += 1) {
+    for (let itemIndex = 0; itemIndex < group.nouns.length; itemIndex += 1) {
+      const quality = catalogQualities[qualityIndex];
+      const noun = group.nouns[itemIndex];
+      const name = `${quality} ${noun}`;
+      const id = `${group.key}-${quality}-${noun}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      CATALOG.push([
+        id, name, group.category, group.emoji,
+        qualityIndex > 8 ? 'Epic' : qualityIndex > 5 ? 'Rare' : qualityIndex > 2 ? 'Uncommon' : 'Common',
+        group.price + qualityIndex * 115 + itemIndex * 35,
+        `${name}, part of Ømni’s ${group.category.toLowerCase()} collection.`,
+        group.effect, group.effect === 'tool' || group.effect === 'collectible' ? 0 : 1,
+      ]);
+    }
+  }
+}
+CATALOG.push(
+  ['consumable-stardust-cookie', 'Stardust Cookie', 'Consumables & Fun', '🍪', 'Rare', 450, 'A sweet cookie with a little cosmic luck.', 'fortune', 1],
+  ['consumable-garden-tonic', 'Garden Tonic', 'Consumables & Fun', '🌱', 'Uncommon', 260, 'A refreshing tonic for a bright day.', 'fortune', 1],
+  ['consumable-party-popper', 'Party Popper', 'Consumables & Fun', '🎉', 'Common', 90, 'A cheerful burst of celebration.', 'confetti', 1],
+);
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS shop_items (
     id TEXT PRIMARY KEY,
@@ -151,7 +184,7 @@ function sell(userId, item, quantity = 1, guildId = null) {
   const selected = resolveItem(item, guildId);
   if (!selected) throw new Error('That item does not exist in this shop.');
   if (selected.custom || selected.role_id) throw new Error('Custom items and role rewards cannot be sold back.');
-  const payout = Math.floor(selected.price * 0.65) * amount;
+  const payout = Math.floor(selected.price * 0.60) * amount;
   if (!Number.isSafeInteger(payout)) throw new Error('That sale is too large.');
   return db.transaction(() => {
     const owned = db.prepare('SELECT quantity FROM user_inventory WHERE user_id = ? AND item_id = ?').get(userId, selected.id);
@@ -178,6 +211,19 @@ function gift(senderId, recipientId, item, quantity = 1, guildId = null) {
       INSERT INTO user_inventory (user_id, item_id, quantity) VALUES (?, ?, ?)
       ON CONFLICT(user_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity
     `).run(recipientId, selected.id, amount);
+    return { item: selected, quantity: amount };
+  })();
+}
+
+function removeInventory(userId, item, quantity = 1, guildId = null) {
+  const amount = positiveInteger(quantity, 'Quantity');
+  const selected = resolveItem(item, guildId);
+  if (!selected) throw new Error('That item does not exist in this shop.');
+  return db.transaction(() => {
+    const owned = db.prepare('SELECT quantity FROM user_inventory WHERE user_id = ? AND item_id = ?').get(userId, selected.id);
+    if (!owned || owned.quantity < amount) throw new Error(`You do not have ${amount} ${selected.name}.`);
+    if (owned.quantity === amount) db.prepare('DELETE FROM user_inventory WHERE user_id = ? AND item_id = ?').run(userId, selected.id);
+    else db.prepare('UPDATE user_inventory SET quantity = quantity - ? WHERE user_id = ? AND item_id = ?').run(amount, userId, selected.id);
     return { item: selected, quantity: amount };
   })();
 }
@@ -384,6 +430,7 @@ module.exports = {
   buy,
   sell,
   gift,
+  removeInventory,
   use,
   addCustom,
   removeCustom,

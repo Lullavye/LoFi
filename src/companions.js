@@ -15,6 +15,30 @@ const SPECIES = {
   bunny: '🐇',
   phoenix: '🔥',
 };
+const SPECIES_QUIRKS = {
+  fox: 'Steals socks and curls up in blankets',
+  cat: 'Claims the sunniest spot as their throne',
+  dog: 'Greets every friend like a grand reunion',
+  wolf: 'Keeps watch and loves moonlit walks',
+  dragon: 'Collects shiny things and warms chilly rooms',
+  owl: 'Stays curious long after sunset',
+  slime: 'Bounces toward every new snack',
+  axolotl: 'Loves bubbles and gentle splashes',
+  bunny: 'Hops in circles when excited',
+  phoenix: 'Leaves a trail of warm, glowing feathers',
+};
+const SPECIES_NOISES = {
+  fox: 'yip!',
+  cat: 'mrrp',
+  dog: 'woof!',
+  wolf: 'awoo',
+  dragon: 'rumbles softly',
+  owl: 'hoo-hoo',
+  slime: 'blorp',
+  axolotl: 'bubbles',
+  bunny: 'sniff-sniff',
+  phoenix: 'chirrs warmly',
+};
 const PERSONALITIES = ['Playful', 'Lazy', 'Brave', 'Curious', 'Chaotic', 'Loyal', 'Mischievous'];
 const petSelect = db.prepare('SELECT * FROM pets WHERE owner_id = ?');
 const DAY_MS = 86_400_000;
@@ -90,7 +114,7 @@ function getPet(ownerId, now = Date.now()) {
 }
 
 function adopt(ownerId, name, species = 'fox', now = Date.now()) {
-  const cleanName = String(name || '').trim().replace(/[\r\n]/g, ' ').slice(0, 24);
+  const cleanName = String(name || '').replace(/[\r\n\t]/g, ' ').replace(/<@!?&?\d+>/g, '').replace(/@everyone|@here/gi, '').trim().slice(0, 24);
   if (!cleanName) throw new Error('Give your companion a name.');
   const cleanSpecies = String(species || 'fox').trim().toLowerCase().slice(0, 20);
   if (!Object.hasOwn(SPECIES, cleanSpecies)) throw new Error(`Choose a supported species: ${Object.keys(SPECIES).join(', ')}.`);
@@ -194,6 +218,8 @@ function leaderboard(limit = 10) {
 
 module.exports = {
   SPECIES,
+  SPECIES_QUIRKS,
+  SPECIES_NOISES,
   PERSONALITIES,
   getPet,
   adopt,
