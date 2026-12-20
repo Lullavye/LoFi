@@ -123,7 +123,29 @@ db.exec(`
 const bountyColumns = new Set(db.pragma('table_info(bounties)').map((column) => column.name));
 if (!bountyColumns.has('reason')) db.exec("ALTER TABLE bounties ADD COLUMN reason TEXT NOT NULL DEFAULT ''");
 const petColumns = new Set(db.pragma('table_info(pets)').map((column) => column.name));
-if (!petColumns.has('species')) db.exec("ALTER TABLE pets ADD COLUMN species TEXT NOT NULL DEFAULT 'fox'");
+for (const [name, definition] of [
+  ['species', "TEXT NOT NULL DEFAULT 'fox'"],
+  ['rarity', "TEXT NOT NULL DEFAULT 'Common'"],
+  ['personality', 'TEXT'],
+  ['bio', "TEXT NOT NULL DEFAULT ''"],
+  ['equipped_item', 'TEXT'],
+  ['health', 'INTEGER NOT NULL DEFAULT 100'],
+  ['energy', 'INTEGER NOT NULL DEFAULT 100'],
+  ['times_fed', 'INTEGER NOT NULL DEFAULT 0'],
+  ['times_played', 'INTEGER NOT NULL DEFAULT 0'],
+  ['times_rested', 'INTEGER NOT NULL DEFAULT 0'],
+  ['care_streak', 'INTEGER NOT NULL DEFAULT 0'],
+  ['last_streak_date', 'TEXT'],
+  ['adopted_at', 'INTEGER NOT NULL DEFAULT 0'],
+  ['last_decay_at', 'INTEGER NOT NULL DEFAULT 0'],
+  ['rename_used', 'INTEGER NOT NULL DEFAULT 0'],
+]) {
+  if (!petColumns.has(name)) db.exec(`ALTER TABLE pets ADD COLUMN ${name} ${definition}`);
+}
+db.exec(`
+  UPDATE pets SET adopted_at = last_cared_at WHERE adopted_at = 0;
+  UPDATE pets SET last_decay_at = last_cared_at WHERE last_decay_at = 0;
+`);
 const accountColumns = new Set(db.pragma('table_info(accounts)').map((column) => column.name));
 for (const [name, definition] of [
   ['weekly_at', 'INTEGER'],

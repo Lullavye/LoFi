@@ -44,6 +44,39 @@ function resetButtons(nonce) {
   );
 }
 
+function progressBar(value, max = 100, width = 12) {
+  const filled = Math.round(Math.max(0, Math.min(max, value)) / max * width);
+  return `${'▓'.repeat(filled)}${'░'.repeat(width - filled)} **${Math.round(value)}%**`;
+}
+
+function petProfileEmbed(pet, ownerId) {
+  const embedCard = new EmbedBuilder()
+    .setColor(0x9b7bff)
+    .setAuthor({ name: 'Ømni · Companion Profile' })
+    .setTitle(`${pet.speciesEmoji} ${pet.name} · ${pet.rarity || 'Common'} ${pet.species}`)
+    .setDescription(`**${pet.stage}** · ${pet.personality || 'Curious'} · ${pet.mood}\nOwner: <@${ownerId}>${pet.bio ? `\n\n> ${pet.bio}` : ''}`)
+    .addFields(
+      { name: '❤️ Health', value: progressBar(pet.health), inline: true },
+      { name: '🍖 Hunger', value: progressBar(pet.hunger), inline: true },
+      { name: '💖 Happiness', value: progressBar(pet.happiness), inline: true },
+      { name: '⚡ Energy', value: progressBar(pet.energy), inline: true },
+      { name: `✨ XP · ${pet.xpToNextLevel} to next level`, value: progressBar(pet.xpIntoLevel, 100), inline: true },
+      { name: 'Companion Details', value: `**Level:** ${pet.level} · **Age:** ${pet.ageDays} day(s)\n**Fed:** ${pet.times_fed} · **Played:** ${pet.times_played} · **Rested:** ${pet.times_rested}\n**Care streak:** ${pet.care_streak} day(s)\n**Equipped:** ${pet.equipped_item || 'Nothing'}\n**Motto:** ${pet.bio || 'Not set — use `!petbio <text>`'}` },
+    )
+    .setFooter({ text: `Trait: ${pet.personality || 'Curious'} · Stats decay over time` })
+    .setTimestamp();
+  return embedCard;
+}
+
+function petCareButtons(ownerId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`petcare:feed:${ownerId}`).setLabel('Feed').setEmoji('🍖').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`petcare:play:${ownerId}`).setLabel('Play').setEmoji('🎾').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`petcare:rest:${ownerId}`).setLabel('Rest').setEmoji('💤').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`petcare:item:${ownerId}`).setLabel('Equip / Use Item').setEmoji('✨').setStyle(ButtonStyle.Secondary),
+  );
+}
+
 const commands = [
   {
     name: 'help', aliases: ['commands'], description: 'Show the command guide.', usage: '[command]',
@@ -118,22 +151,15 @@ const commands = [
     },
   },
   {
-    name: 'pet', aliases: ['companion', 'pets'], description: 'Adopt, view, feed, or play with your companion.', usage: '[adopt name|care|play]',
-    async run({ message, args }) {
-      const action = (args[0] || '').toLowerCase();
-      if (action === 'adopt') {
-        const pet = companions.adopt(message.author.id, args.slice(1).join(' '));
-        return message.reply({ embeds: [embed('A New Companion', `🐾 **${pet.name}** joined your family!\nLevel **${pet.level}** · Hunger **${pet.hunger}%** · Happiness **${pet.happiness}%**`)] });
-      }
-      if (action === 'care' || action === 'feed' || action === 'play') {
-        const result = companions.care(message.author.id, action === 'care' || action === 'feed' ? 'feed' : 'play');
-        const pet = result.pet;
-        const levelText = result.leveledUp ? '\n✨ Your companion leveled up!' : '';
-        return message.reply({ embeds: [embed(pet.name, `${result.reaction}\nLevel **${pet.level}** · Hunger **${pet.hunger}%** · Happiness **${pet.happiness}%**${levelText}`)] });
-      }
-      const pet = companions.getPet(message.author.id);
-      if (!pet) return message.reply({ embeds: [embed('Your Companion', `You do not have a companion yet. Adopt one with \`${config.prefix}pet adopt name\`.`)] });
-      return message.reply({ embeds: [embed(`🐾 ${pet.name}`, `Level **${pet.level}** · XP **${pet.xp}**\nHunger **${pet.hunger}%** · Happiness **${pet.happiness}%**\nCare with \`${config.prefix}pet care\` or \`${config.prefix}pet play\`.`)] });
+    name: 'pet', aliases: ['companion', 'pets', 'petprofile', 'petstats', 'mypet'], description: 'View your companion profile, or view another member’s companion.', usage: '[@user]',
+    async run({ message }) {
+      const owner = message.mentions.users.first() || message.author;
+      const pet = companions.getPet(owner.id);
+      if (!pet) throw new Error(`${owner.id === message.author.id ? 'You do' : `${owner.username} does`} not have a companion yet.`);
+      return message.reply({
+        embeds: [petProfileEmbed(pet, owner.id)],
+        components: [petCareButtons(owner.id)],
+      });
     },
   },
   {
@@ -399,35 +425,28 @@ const commands = [
     async run({ message, args }) {
       const species = args.shift();
       const pet = companions.adopt(message.author.id, args.join(' '), species);
-      return message.reply({ embeds: [embed('A New Companion', `🐾 **${pet.name}** the ${pet.species} joined your family!`)] });
+      return message.reply({ embeds: [embed('A New Companion', `${pet.speciesEmoji} **${pet.name}** the ${pet.species} joined your family!\nPersonality: **${pet.personality}** · Rarity: **${pet.rarity}**\nUse \`!pet\` to see their profile card.`)] });
     },
   },
   {
     name: 'feed', aliases: [], category: 'pets', description: 'Feed your companion.', cooldownMs: 10_000,
     async run({ message }) {
-      const ownedFood = shop.inventory(message.author.id).find((item) => item.effect === 'pet_food' || item.effect === 'pet_treat');
-      if (ownedFood) {
-        const result = shop.use(message.author.id, ownedFood.item_id);
-        return message.reply({ embeds: [embed('Pet Fed', result.message)] });
-      }
       const result = companions.care(message.author.id, 'feed');
-      return message.reply({ embeds: [embed('Pet Fed', result.reaction)] });
+      return message.reply({ embeds: [embed('Pet Fed', `${result.reaction} **${result.pet.name}** is now at ${result.pet.hunger}% hunger and earned ${10 + result.bonusXp} XP.`)] });
     },
   },
   {
     name: 'play', aliases: [], category: 'pets', description: 'Play with your companion.', cooldownMs: 10_000,
     async run({ message }) {
       const result = companions.care(message.author.id, 'play');
-      return message.reply({ embeds: [embed('Play Time', result.reaction)] });
+      return message.reply({ embeds: [embed('Play Time', `${result.reaction} **${result.pet.name}** earned ${15 + result.bonusXp} XP.`)] });
     },
   },
   {
     name: 'rest', aliases: [], category: 'pets', description: 'Let your companion rest.',
     async run({ message }) {
-      const pet = store.db.prepare('SELECT * FROM pets WHERE owner_id = ?').get(message.author.id);
-      if (!pet) throw new Error('Adopt a companion first with `!adopt <species> <name>`.');
-      store.db.prepare('UPDATE pets SET happiness = MIN(100, happiness + 10), last_cared_at = ? WHERE owner_id = ?').run(Date.now(), message.author.id);
-      return message.reply({ embeds: [embed('Rest Time', `🛏️ ${pet.name} is resting comfortably.`)] });
+      const result = companions.care(message.author.id, 'rest');
+      return message.reply({ embeds: [embed('Rest Time', `${result.reaction} **${result.pet.name}** recovered energy and earned ${8 + result.bonusXp} XP.`)] });
     },
   },
   {
@@ -435,18 +454,50 @@ const commands = [
     async run({ message, args }) {
       const name = args.join(' ').trim().slice(0, 24);
       if (!name) throw new Error('Provide a new name.');
+      const pet = companions.getPet(message.author.id);
+      if (!pet) throw new Error('Adopt a companion first with `!adopt <species> <name>`.');
+      const stored = store.db.prepare('SELECT rename_used FROM pets WHERE owner_id = ?').get(message.author.id);
+      if (!stored.rename_used) {
+        const renamed = companions.rename(message.author.id, name);
+        return message.reply({ embeds: [embed('Name Changed', `${renamed.speciesEmoji} Your companion is now **${renamed.name}**. Your free rename was used.`)] });
+      }
       const tag = shop.inventory(message.author.id).find((item) => item.effect === 'rename');
       if (!tag) throw new Error('You need a Rename Tag from `!petshop` or `!shop` to rename your companion.');
       const result = shop.use(message.author.id, tag.item_id, message.guildId, name);
+      store.db.prepare('UPDATE pets SET rename_used = 1 WHERE owner_id = ?').run(message.author.id);
       return message.reply({ embeds: [embed('Name Changed', result.message)] });
     },
   },
   {
-    name: 'petstats', aliases: [], category: 'pets', description: 'View your companion’s stats.',
+    name: 'petbio', aliases: [], category: 'pets', description: 'Set a short custom bio or motto for your companion.', usage: '<text>',
+    async run({ message, args }) {
+      const pet = companions.setBio(message.author.id, args.join(' '));
+      return message.reply({ embeds: [embed('Companion Motto Updated', `**${pet.name}**\n> ${pet.bio}`)] });
+    },
+  },
+  {
+    name: 'petequip', aliases: [], category: 'pets', description: 'Equip an accessory from your inventory.', usage: '<item>',
+    async run({ message, args }) {
+      const query = args.join(' ').trim().toLowerCase();
+      if (!query) throw new Error('Provide an accessory name from your inventory.');
+      const item = shop.inventory(message.author.id, message.guildId).find((entry) => entry.item_id.toLowerCase() === query || entry.name.toLowerCase() === query);
+      const pet = companions.equip(message.author.id, item);
+      return message.reply({ embeds: [embed('Accessory Equipped', `✨ **${pet.name}** is wearing **${pet.equipped_item}** (+5 health, happiness, and energy while equipped).`)] });
+    },
+  },
+  {
+    name: 'petunequip', aliases: [], category: 'pets', description: 'Remove your companion’s equipped accessory.',
     async run({ message }) {
-      const pet = companions.getPet(message.author.id);
-      if (!pet) throw new Error('You do not have a companion yet.');
-      return message.reply({ embeds: [embed(`🐾 ${pet.name}`, `Species: **${pet.species || 'companion'}** · Level **${pet.level}** · XP **${pet.xp}**\nHunger **${pet.hunger}%** · Happiness **${pet.happiness}%**`)] });
+      const pet = companions.unequip(message.author.id);
+      return message.reply({ embeds: [embed('Accessory Removed', `**${pet.name}** is no longer wearing an accessory.`)] });
+    },
+  },
+  {
+    name: 'petlb', aliases: [], category: 'pets', description: 'View the global companion leaderboard.',
+    async run({ message }) {
+      const leaders = companions.leaderboard();
+      const lines = leaders.map((pet, index) => `**${index + 1}.** <@${pet.owner_id}> · ${pet.speciesEmoji || companions.SPECIES[pet.species] || '🐾'} **${pet.name}** — Lv. ${pet.level} · ${pet.happiness}% happiness`);
+      return message.reply({ embeds: [embed('Global Companion Leaderboard', lines.join('\n') || 'No companions have been adopted yet.')] });
     },
   },
   {
@@ -850,8 +901,35 @@ async function dispatchMessage(message) {
   }
 }
 
+async function dispatchPetCareInteraction(interaction) {
+  const [, action, ownerId] = interaction.customId.split(':');
+  if (!['feed', 'play', 'rest', 'item'].includes(action) || !ownerId) return;
+  if (interaction.user.id !== ownerId) {
+    await interaction.reply({ content: 'Only this companion’s owner can use its care buttons.', ephemeral: true });
+    return;
+  }
+  if (action === 'item') {
+    const inventory = shop.inventory(ownerId, interaction.guildId);
+    const usable = inventory.find((item) => item.usable && ['pet_food', 'pet_treat', 'pet_play', 'pet_rest', 'pet_heal', 'pet_revive'].includes(item.effect));
+    if (usable) {
+      shop.use(ownerId, usable.item_id, interaction.guildId);
+    } else {
+      const accessory = inventory.find((item) => (item.category === 'Pet Supplies & Companions' && ['collectible', 'pet_accessory'].includes(item.effect)) || item.item_id === 'lucky-charm');
+      if (!accessory) throw new Error('You have no pet care item or equippable accessory in your inventory.');
+      companions.equip(ownerId, accessory);
+    }
+  } else {
+    companions.care(ownerId, action);
+  }
+  const pet = companions.getPet(ownerId);
+  if (!pet) throw new Error('This companion is no longer available.');
+  await interaction.update({ embeds: [petProfileEmbed(pet, ownerId)], components: [petCareButtons(ownerId)] });
+}
+
 async function dispatchInteraction(interaction) {
-  if (!interaction.isButton() || !interaction.customId.startsWith('hardreset:')) return;
+  if (!interaction.isButton()) return;
+  if (interaction.customId.startsWith('petcare:')) return dispatchPetCareInteraction(interaction);
+  if (!interaction.customId.startsWith('hardreset:')) return;
   const [, action, nonce] = interaction.customId.split(':');
   const pending = pendingResets.get(nonce);
   if (!pending || pending.expiresAt <= Date.now()) {

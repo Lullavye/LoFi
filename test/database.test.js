@@ -4,6 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const Database = require('better-sqlite3');
 
 const entry = path.resolve(__dirname, '../src/db.js');
 const config = path.resolve(__dirname, '../src/config.js');
@@ -53,6 +56,39 @@ test('daily reward cooldown, stock trades, and hard reset behave transactionally
     assert.equal(store.db.prepare('SELECT COUNT(*) AS count FROM tickets WHERE user_id = ?').get('alice').count, 0);
     assert.deepEqual(store.db.prepare('SELECT last_number, last_user_id FROM counting_state').get(), { last_number: 0, last_user_id: null });
   });
+});
+
+test('pet schema migration adds profile fields without replacing existing pet data', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-pet-migration-'));
+  const databasePath = path.join(directory, 'legacy.db');
+  const legacyDb = new Database(databasePath);
+  legacyDb.exec(`
+    CREATE TABLE pets (
+      owner_id TEXT PRIMARY KEY, name TEXT NOT NULL, species TEXT NOT NULL DEFAULT 'fox',
+      level INTEGER NOT NULL DEFAULT 1, xp INTEGER NOT NULL DEFAULT 0,
+      hunger INTEGER NOT NULL DEFAULT 80, happiness INTEGER NOT NULL DEFAULT 80,
+      last_cared_at INTEGER NOT NULL
+    );
+    INSERT INTO pets (owner_id, name, last_cared_at) VALUES ('alice', 'Mochi', 12345);
+  `);
+  legacyDb.close();
+  const migration = spawnSync(process.execPath, ['-e', `
+    const assert = require('node:assert/strict');
+    const store = require(${JSON.stringify(entry)});
+    const pet = store.db.prepare('SELECT * FROM pets WHERE owner_id = ?').get('alice');
+    assert.equal(pet.name, 'Mochi');
+    assert.equal(pet.health, 100);
+    assert.equal(pet.energy, 100);
+    assert.equal(pet.rarity, 'Common');
+    assert.equal(pet.adopted_at, 12345);
+    assert.ok(store.db.pragma('table_info(pets)').some((column) => column.name === 'personality'));
+    store.db.close();
+  `], {
+    encoding: 'utf8',
+    env: { ...process.env, DISCORD_TOKEN: 'test-token', DB_PATH: databasePath },
+  });
+  fs.rmSync(directory, { recursive: true, force: true });
+  assert.equal(migration.status, 0, migration.stderr || migration.stdout);
 });
 
 test('bounty escrow is paid once to its target', () => {

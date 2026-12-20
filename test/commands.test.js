@@ -32,13 +32,13 @@ test('owner-only commands are hidden from public help and visible to the configu
     for (const name of [
       'weekly', 'work', 'beg', 'crime', 'rob', 'deposit', 'withdraw', 'leaderboard',
       'shop', 'buy', 'sell', 'inventory', 'use', 'iteminfo', 'gift', 'shopadd', 'shopremove',
-      'stocks', 'stockbuy', 'stocksell', 'portfolio', 'adopt', 'feed', 'play', 'rest',
-      'petrename', 'petstats', 'petshop', 'bounties', 'claimbounty', 'cancelbounty',
+      'stocks', 'stockbuy', 'stocksell', 'portfolio', 'pet', 'adopt', 'feed', 'play', 'rest',
+      'petrename', 'petbio', 'petequip', 'petunequip', 'petlb', 'petstats', 'petshop', 'bounties', 'claimbounty', 'cancelbounty',
       'counting', 'slots', 'dice', '8ball', 'rps', 'trivia', 'guess', 'ticketsetup',
       'adduser', 'timeout', 'unmute', 'warn', 'warnings', 'clearwarns', 'ping', 'stats',
       'serverinfo', 'userinfo', 'avatar', 'profile', 'rank',
     ]) assert.ok(commands.registry.has(name), 'missing command: ' + name);
-    for (const alias of ['bal', 'dep', 'with', 'lb', 'inv', 'bag', 'pets', 'cf', 'roll', 'mute', 'botinfo', 'whois', 'pf', 'purge']) {
+    for (const alias of ['bal', 'dep', 'with', 'lb', 'inv', 'bag', 'pets', 'petprofile', 'mypet', 'cf', 'roll', 'mute', 'botinfo', 'whois', 'pf', 'purge']) {
       assert.ok(commands.registry.has(alias), 'missing alias: ' + alias);
     }
     const help = commands.registry.get('help');

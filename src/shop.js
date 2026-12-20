@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { db } = require('./db');
+const companions = require('./companions');
 
 const CATALOG = [
   ['fishing-rod', 'Fishing Rod', 'Tools & Gear', '🎣', 'Common', 180, 'A sturdy rod for a relaxing fishing trip.', 'tool', 0],
@@ -253,12 +254,12 @@ const rewardUse = db.transaction((userId, selected, now, petName = null) => {
       pet = db.prepare('SELECT * FROM pets WHERE owner_id = ?').get(userId);
       if (!pet) throw new Error('Adopt a companion before using pet supplies.');
       const changes = {
-        pet_food: { hunger: 30, happiness: 5, xp: 2 },
-        pet_treat: { hunger: 15, happiness: 25, xp: 8 },
-        pet_play: { hunger: -5, happiness: 22, xp: 6 },
-        pet_rest: { hunger: 0, happiness: 8, xp: 4 },
-        pet_heal: { hunger: 10, happiness: 12, xp: 5 },
-        pet_revive: { hunger: 50, happiness: 40, xp: 20 },
+        pet_food: { hunger: 30, happiness: 5, energy: 0, health: 2, xp: 2, counter: 'times_fed' },
+        pet_treat: { hunger: 15, happiness: 25, energy: 0, health: 2, xp: 8, counter: 'times_fed' },
+        pet_play: { hunger: -5, happiness: 22, energy: -8, health: 0, xp: 6, counter: 'times_played' },
+        pet_rest: { hunger: 0, happiness: 8, energy: 30, health: 4, xp: 4, counter: 'times_rested' },
+        pet_heal: { hunger: 10, happiness: 12, energy: 5, health: 25, xp: 5, counter: 'times_fed' },
+        pet_revive: { hunger: 50, happiness: 40, energy: 50, health: 50, xp: 20, counter: 'times_fed' },
       }[selected.effect];
       const xp = pet.xp + changes.xp;
       const boosted = db.prepare(`
@@ -267,11 +268,17 @@ const rewardUse = db.transaction((userId, selected, now, petName = null) => {
       `).get(userId, now);
       const totalXp = pet.xp + changes.xp * (boosted ? 2 : 1);
       const level = Math.floor(totalXp / 100) + 1;
+      const day = new Date(now).toISOString().slice(0, 10);
+      const yesterday = new Date(Date.parse(`${day}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+      const streak = pet.last_streak_date === day ? pet.care_streak : (pet.last_streak_date === yesterday ? pet.care_streak + 1 : 1);
       db.prepare(`
         UPDATE pets SET hunger = MIN(100, MAX(0, hunger + ?)),
-          happiness = MIN(100, MAX(0, happiness + ?)), xp = ?, level = ?, last_cared_at = ?
+          happiness = MIN(100, MAX(0, happiness + ?)),
+          energy = MIN(100, MAX(0, energy + ?)), health = MIN(100, MAX(0, health + ?)),
+          xp = ?, level = ?, last_cared_at = ?, last_decay_at = ?,
+          ${changes.counter} = ${changes.counter} + 1, care_streak = ?, last_streak_date = ?
         WHERE owner_id = ?
-      `).run(changes.hunger, changes.happiness, totalXp, level, now, userId);
+      `).run(changes.hunger, changes.happiness, changes.energy, changes.health, totalXp, level, now, now, streak, day, userId);
       pet = db.prepare('SELECT * FROM pets WHERE owner_id = ?').get(userId);
       message = `🐾 ${pet.name} enjoyed the ${selected.name.toLowerCase()}! (+${totalXp - xp} bonus XP)`;
       break;
@@ -279,20 +286,18 @@ const rewardUse = db.transaction((userId, selected, now, petName = null) => {
     case 'rename': {
       const cleanName = String(petName || '').trim().slice(0, 24);
       if (!cleanName) throw new Error('Provide a new name: `!use rename-tag New Name`.');
-      const updated = db.prepare('UPDATE pets SET name = ? WHERE owner_id = ?').run(cleanName, userId);
+      const updated = db.prepare('UPDATE pets SET name = ?, rename_used = 1 WHERE owner_id = ?').run(cleanName, userId);
       if (!updated.changes) throw new Error('Adopt a companion before renaming it.');
       message = `Your companion is now called **${cleanName}**.`;
       break;
     }
     case 'pet_egg':
-      if (db.prepare('SELECT 1 FROM pets WHERE owner_id = ?').get(userId)) throw new Error('You already have a companion. Only one companion can be active at a time.');
-      db.prepare('INSERT INTO pets (owner_id, name, species, last_cared_at) VALUES (?, ?, ?, ?)').run(
+      pet = companions.adopt(
         userId,
         petName || (selected.id === 'rare-egg' ? 'Pip' : 'Nova'),
         selected.id === 'rare-egg' ? 'fox' : 'dragon',
         now,
       );
-      pet = db.prepare('SELECT * FROM pets WHERE owner_id = ?').get(userId);
       message = `🥚 Your egg hatched! Welcome **${pet.name}**.`;
       break;
     case 'lucky_coin': {

@@ -31,7 +31,9 @@ Commands use `!` by default; set `PREFIX` to change it. All non-bot users can us
 | `!stockbuy SYMBOL shares` / `!stocksell SYMBOL shares`, `!portfolio` | Trade OMNI, LOFI, or BEAT |
 | `!shop [category|page]`, `!buy`, `!sell`, `!inventory`, `!use`, `!iteminfo`, `!gift` | Browse, trade, use, and gift shop items |
 | `!shopadd`, `!shopremove` | Manage server custom items and role rewards (Manage Server) |
-| `!pet`, `!adopt species name`, `!feed`, `!play`, `!rest`, `!petstats`, `!petshop` | Adopt and care for a companion |
+| `!pet [@user]` (`!petprofile`, `!petstats`, `!mypet`), `!adopt species name` | View a companion profile or adopt a fox, cat, dog, wolf, dragon, owl, slime, axolotl, bunny, or phoenix |
+| `!feed`, `!play`, `!rest`, `!petbio text`, `!petrename name` | Care for and customize your companion; profile buttons also provide care actions |
+| `!petequip item`, `!petunequip`, `!petlb`, `!petshop` | Equip an owned accessory, browse pet supplies, or view the global companion leaderboard |
 | `!bounty @user amount [reason]`, `!bounties`, `!claimbounty id`, `!cancelbounty id` | Fund, view, claim, or cancel bounties |
 | `!coinflip`, `!slots`, `!dice`, `!8ball`, `!rps`, `!trivia`, `!guess` | Play quick games and trivia |
 | `!ticket`, `!ticketsetup`, `!adduser`, `!close` | Configure and manage private support tickets |
